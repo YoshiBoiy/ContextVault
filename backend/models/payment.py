@@ -19,7 +19,7 @@ class Receipt(BaseModel):
 
 class PaymentCreate(BaseModel):
     module_id: str = Field(..., description="Module to pay for")
-    payer: str = Field(..., description="Payer identifier (user_123 or module:module_id)")
+    payer: Optional[str] = Field(default="user_123", description="Payer identifier (user_123 or module:module_id)")
     quote_id: Optional[str] = None
 
 

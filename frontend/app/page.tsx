@@ -72,13 +72,21 @@ export default function Home() {
               Active context modules with x402 Bazaar chained micropayments
             </p>
           </div>
-          <Link
-            href="/demo"
-            className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl transition-colors flex items-center gap-2"
-          >
-            Run Demo
-            <ArrowRight size={18} />
-          </Link>
+          <div className="flex gap-3">
+            <Link
+              href="/logs"
+              className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl transition-colors flex items-center gap-2"
+            >
+              Purchase Logs
+            </Link>
+            <Link
+              href="/demo"
+              className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl transition-colors flex items-center gap-2"
+            >
+              Run Demo
+              <ArrowRight size={18} />
+            </Link>
+          </div>
         </header>
 
         {/* Search Bar */}

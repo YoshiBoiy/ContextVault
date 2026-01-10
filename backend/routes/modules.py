@@ -42,7 +42,7 @@ async def list_modules(
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
     category: Optional[str] = None,
-    sort: str = Query(default="rating", regex="^(rating|price|recency)$"),
+    sort: str = Query(default="rating", pattern="^(rating|price|recency)$"),
     db: AsyncIOMotorDatabase = Depends(get_db)
 ):
     """List all active modules (paginated)"""

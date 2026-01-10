@@ -12,7 +12,7 @@ from ..services.module_registry_service import ModuleRegistryService
 router = APIRouter(prefix="/api", tags=["payments"])
 
 
-from backend.dependencies import get_db, get_x402_receipt_from_headers
+from backend.dependencies import get_db
 
 
 def get_payment_service(db: AsyncIOMotorDatabase = Depends(get_db)) -> X402PaymentService:
@@ -73,11 +73,12 @@ async def validate_payment_and_create_grant(
         raise HTTPException(status_code=404, detail=f"Module {payment_data.module_id} not found")
     
     # Extract and validate x402 receipt from headers (set by middleware)
+    payer = payment_data.payer or "user_123"
     try:
         headers_dict = dict(request.headers)
         payment = await payment_service.get_or_validate_payment_from_headers(
             headers=headers_dict,
-            payer=payment_data.payer,
+            payer=payer,
             payee=f"module:{payment_data.module_id}"
         )
     except ValueError as e:
@@ -102,7 +103,7 @@ async def validate_payment_and_create_grant(
     grant = await grant_service.create_grant(
         module_id=payment_data.module_id,
         payment_id=payment["_id"],
-        granted_to=payment_data.payer
+        granted_to=payer
     )
     
     return {
@@ -137,4 +138,141 @@ async def get_grant_status(
         raise HTTPException(status_code=404, detail=f"Grant {grant_id} not found")
     
     return GrantStatusResponse(**status)
+
+
+@router.get("/payments", response_model=dict)
+async def list_payments(
+    limit: int = 50,
+    payer: Optional[str] = None,
+    module_id: Optional[str] = None,
+    db: AsyncIOMotorDatabase = Depends(get_db)
+):
+    """List all payments (for logs/purchases page)"""
+    from fastapi import Query
+    
+    query_filter = {}
+    if payer:
+        query_filter["payer"] = payer
+    if module_id:
+        query_filter["payee"] = f"module:{module_id}"
+    
+    payments = []
+    async for payment in db.payments.find(query_filter).sort("created_at", -1).limit(limit):
+        payment["_id"] = str(payment["_id"])
+        if payment.get("created_at"):
+            from datetime import datetime
+            if isinstance(payment["created_at"], datetime):
+                payment["created_at"] = payment["created_at"].isoformat()
+        if payment.get("validated_at"):
+            from datetime import datetime
+            if isinstance(payment["validated_at"], datetime):
+                payment["validated_at"] = payment["validated_at"].isoformat()
+        payments.append(payment)
+    
+    # Also get grants for each payment (match by payment _id)
+    grants_by_payment = {}
+    for payment in payments:
+        payment_obj_id_str = str(payment.get("_id", ""))
+        if payment_obj_id_str:
+            try:
+                # Convert payment _id string to ObjectId for MongoDB query
+                payment_obj_id = ObjectId(payment_obj_id_str)
+                
+                # Find all grants that reference this payment (check both collections)
+                async for grant in db.access_grants.find({"payment_id": payment_obj_id}):
+                    if payment_obj_id_str not in grants_by_payment:
+                        grants_by_payment[payment_obj_id_str] = []
+                    expires_at = grant.get("expires_at")
+                    expires_at_str = expires_at.isoformat() if hasattr(expires_at, "isoformat") else str(expires_at) if expires_at else ""
+                    grants_by_payment[payment_obj_id_str].append({
+                        "grant_id": grant.get("grant_id"),
+                        "module_id": grant.get("module_id"),
+                        "granted_to": grant.get("granted_to"),
+                        "expires_at": expires_at_str,
+                        "status": grant.get("status", "active")
+                    })
+            except Exception as e:
+                # If ObjectId conversion fails, try alternative matching
+                # Sometimes payment_id might be stored as string in grants
+                async for grant in db.access_grants.find({}):
+                    grant_payment_id = grant.get("payment_id")
+                    if grant_payment_id:
+                        # Try both ObjectId string and direct string comparison
+                        grant_payment_id_str = str(grant_payment_id)
+                        if grant_payment_id_str == payment_obj_id_str:
+                            if payment_obj_id_str not in grants_by_payment:
+                                grants_by_payment[payment_obj_id_str] = []
+                            expires_at = grant.get("expires_at")
+                            expires_at_str = expires_at.isoformat() if hasattr(expires_at, "isoformat") else str(expires_at) if expires_at else ""
+                            grants_by_payment[payment_obj_id_str].append({
+                                "grant_id": grant.get("grant_id"),
+                                "module_id": grant.get("module_id"),
+                                "granted_to": grant.get("granted_to"),
+                                "expires_at": expires_at_str,
+                                "status": grant.get("status", "active")
+                            })
+    
+    # Attach grants to payments
+    for payment in payments:
+        payment_id_str = str(payment.get("_id", ""))
+        payment["grants"] = grants_by_payment.get(payment_id_str, [])
+    
+    return {
+        "payments": payments,
+        "total": len(payments)
+    }
+
+
+@router.post("/demo/pay", response_model=dict)
+async def demo_create_payment(
+    payment_data: PaymentCreate,
+    payer: str = "demo_agent",
+    db: AsyncIOMotorDatabase = Depends(get_db)
+):
+    """Demo endpoint: Create a mock payment for testing (bypasses x402 middleware requirement)"""
+    import secrets
+    from datetime import datetime
+    
+    payment_service = get_payment_service(db)
+    grant_service = get_grant_service(db)
+    module_service = get_module_service(db)
+    
+    # Get module
+    module = await module_service.get_module(payment_data.module_id)
+    if not module:
+        raise HTTPException(status_code=404, detail=f"Module {payment_data.module_id} not found")
+    
+    # Create mock receipt
+    mock_receipt = {
+        "x402_tx_hash": f"demo_{secrets.token_hex(16)}",
+        "timestamp": datetime.utcnow().isoformat(),
+        "payer_address": f"x402:{payer}",
+        "payee_address": f"x402:module:{payment_data.module_id}",
+        "amount": str(module["price_per_call"]),
+        "currency": "USD",
+        "network": "demo",
+        "mock": True
+    }
+    
+    # Validate and store receipt
+    payment = await payment_service.validate_and_store_receipt(
+        receipt=mock_receipt,
+        payer=payer,
+        payee=f"module:{payment_data.module_id}"
+    )
+    
+    # Create grant
+    grant = await grant_service.create_grant(
+        module_id=payment_data.module_id,
+        payment_id=payment["_id"],
+        granted_to=payer
+    )
+    
+    return {
+        "payment_id": payment["payment_id"],
+        "grant_id": grant["grant_id"],
+        "expires_at": grant["expires_at"].isoformat() if hasattr(grant["expires_at"], "isoformat") else str(grant["expires_at"]),
+        "receipt": payment["receipt"],
+        "demo": True
+    }
 
