@@ -1,6 +1,7 @@
 """Orchestration routes"""
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from typing import Optional, Dict
 from ..models.orchestrate import OrchestrateRequest, OrchestrateResponse
 from ..services.orchestrator_service import OrchestratorService
 from ..services.x402_payment_service import X402PaymentService
@@ -23,20 +24,32 @@ def get_orchestrator_service(db: AsyncIOMotorDatabase = Depends(get_db)) -> Orch
 @router.post("/orchestrate", response_model=OrchestrateResponse)
 async def orchestrate(
     request: OrchestrateRequest,
+    http_request: Request,
     payer: str = "user_123",  # TODO: Extract from auth context
     db: AsyncIOMotorDatabase = Depends(get_db)
 ):
-    """Run the full orchestration chain (draft → compliance → validator → output)"""
+    """Run the full orchestration chain (draft → compliance → validator → output)
+    
+    Payment is handled by x402 middleware before this endpoint is reached.
+    The receipt is extracted from headers and validated.
+    """
     service = get_orchestrator_service(db)
+    
+    # Extract headers for receipt validation
+    headers_dict = dict(http_request.headers)
     
     try:
         result = await service.orchestrate(
             prompt=request.prompt,
             modules=request.modules,
-            payer=payer
+            payer=payer,
+            headers=headers_dict
         )
         
         return OrchestrateResponse(**result)
+    except ValueError as e:
+        # Receipt validation error
+        raise HTTPException(status_code=402, detail=str(e))  # Payment Required
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

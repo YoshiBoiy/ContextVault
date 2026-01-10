@@ -1,10 +1,10 @@
 /** API client utilities for ContextVault x402 MVP */
 
-// Use protected routes (via x402 middleware) if enabled, otherwise direct backend
-const USE_PROTECTED_ROUTES = process.env.NEXT_PUBLIC_USE_X402_PROTECTED === 'true';
+// Use protected routes (via x402 middleware) - enabled by default to use x402 payments
+const USE_PROTECTED_ROUTES = process.env.NEXT_PUBLIC_USE_X402_PROTECTED !== 'false';
 const API_BASE_URL = USE_PROTECTED_ROUTES 
-  ? '/api/protected' // Protected via x402 middleware
-  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api'); // Direct backend
+  ? '/api/protected' // Protected via x402 middleware - handles all payments
+  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api'); // Direct backend (legacy)
 
 export interface Module {
   _id?: string;

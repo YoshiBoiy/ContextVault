@@ -1,7 +1,8 @@
-"""Payment and access grant routes"""
-from fastapi import APIRouter, HTTPException, Depends
+"""Payment and access grant routes - Updated to validate x402 receipts from middleware"""
+from fastapi import APIRouter, HTTPException, Depends, Request, Header
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from bson import ObjectId
+from typing import Optional
 from ..models.payment import PaymentCreate, PaymentResponse, QuoteRequest, QuoteResponse, PaymentChainResponse
 from ..models.grant import GrantResponse, GrantStatusResponse
 from ..services.x402_payment_service import X402PaymentService
@@ -11,7 +12,7 @@ from ..services.module_registry_service import ModuleRegistryService
 router = APIRouter(prefix="/api", tags=["payments"])
 
 
-from backend.dependencies import get_db
+from backend.dependencies import get_db, get_x402_receipt_from_headers
 
 
 def get_payment_service(db: AsyncIOMotorDatabase = Depends(get_db)) -> X402PaymentService:
@@ -52,11 +53,16 @@ async def get_quote(
 
 
 @router.post("/pay", response_model=dict)
-async def create_payment(
+async def validate_payment_and_create_grant(
     payment_data: PaymentCreate,
+    request: Request,
     db: AsyncIOMotorDatabase = Depends(get_db)
 ):
-    """Initiate x402 payment and receive access grant"""
+    """Validate x402 payment receipt from middleware and create access grant
+    
+    Note: Payment is now handled by x402 middleware before this endpoint is reached.
+    This endpoint validates the receipt and creates a grant for module access.
+    """
     payment_service = get_payment_service(db)
     grant_service = get_grant_service(db)
     module_service = get_module_service(db)
@@ -66,15 +72,33 @@ async def create_payment(
     if not module:
         raise HTTPException(status_code=404, detail=f"Module {payment_data.module_id} not found")
     
-    # Create payment
-    payee = f"module:{payment_data.module_id}"
-    payment = await payment_service.create_payment(
-        payer=payment_data.payer,
-        payee=payee,
-        amount=module["price_per_call"]
-    )
+    # Extract and validate x402 receipt from headers (set by middleware)
+    try:
+        headers_dict = dict(request.headers)
+        payment = await payment_service.get_or_validate_payment_from_headers(
+            headers=headers_dict,
+            payer=payment_data.payer,
+            payee=f"module:{payment_data.module_id}"
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=402,  # Payment Required
+            detail=str(e) or "x402 payment receipt required. Payment should be handled by middleware."
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid payment receipt: {str(e)}"
+        )
     
-    # Create grant
+    # Verify payment amount matches module price
+    if abs(payment["amount"] - module["price_per_call"]) > 0.001:  # Allow small floating point differences
+        raise HTTPException(
+            status_code=400,
+            detail=f"Payment amount mismatch. Expected ${module['price_per_call']:.2f}, got ${payment['amount']:.2f}"
+        )
+    
+    # Create grant linked to validated payment
     grant = await grant_service.create_grant(
         module_id=payment_data.module_id,
         payment_id=payment["_id"],

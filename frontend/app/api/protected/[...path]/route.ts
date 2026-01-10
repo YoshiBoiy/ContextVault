@@ -38,15 +38,30 @@ async function handleRequest(
     }
     
     // Forward request to backend
+    // Forward x402 receipt headers from middleware to backend
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    
+    // Forward x402 receipt headers (middleware sets these after payment)
+    const x402Headers = [
+      'x-x402-receipt',
+      'x-x402-payment-receipt',
+      'x-payment-receipt',
+      'x-x402-receipt-json',
+      'authorization',
+    ];
+    
+    for (const headerName of x402Headers) {
+      const headerValue = request.headers.get(headerName);
+      if (headerValue) {
+        headers[headerName] = headerValue;
+      }
+    }
+    
     const response = await fetch(backendUrl, {
       method,
-      headers: {
-        'Content-Type': 'application/json',
-        // Forward any authorization headers from the request
-        ...(request.headers.get('authorization') && {
-          authorization: request.headers.get('authorization')!,
-        }),
-      },
+      headers,
       ...(body && { body: JSON.stringify(body) }),
       cache: 'no-store',
     });

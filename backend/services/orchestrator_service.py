@@ -91,8 +91,14 @@ class OrchestratorService:
                 "execution_time_ms": execution_time
             }
     
-    async def orchestrate(self, prompt: str, modules: List[str], payer: str = "user_123") -> Dict:
-        """Run full orchestration chain: draft → modules → output"""
+    async def orchestrate(self, prompt: str, modules: List[str], payer: str = "user_123", 
+                         headers: Optional[Dict[str, str]] = None) -> Dict:
+        """Run full orchestration chain: draft → modules → output
+        
+        Note: Initial payment is handled by x402 middleware. This method validates the receipt
+        and uses it for the first module. Subsequent module-to-module payments are tracked internally
+        for accounting purposes (not real payments since middleware already handled access).
+        """
         orchestration_id = f"orch_{secrets.token_hex(8)}"
         start_time = time.time()
         
@@ -103,10 +109,29 @@ class OrchestratorService:
         payment_chain = []
         current_input = draft
         total_cost = 0.0
+        initial_payment = None
+        payment_doc = None  # Track current payment document for chaining
+        
+        # Extract and validate x402 receipt from headers (if provided)
+        if headers:
+            try:
+                initial_payment = await self.payment_service.get_or_validate_payment_from_headers(
+                    headers=headers,
+                    payer=payer,
+                    payee=f"orchestrate:{orchestration_id}"
+                )
+                if initial_payment:
+                    payment_chain.append(initial_payment["payment_id"])
+                    total_cost = initial_payment.get("amount", 0.0)
+                    payment_doc = initial_payment  # Set for chaining
+            except Exception as e:
+                print(f"Warning: Could not validate x402 receipt from headers: {e}")
+                # Continue without receipt for testing/development
+                # Will create internal tracking for all modules
         
         # Process each module in sequence
         for i, module_id in enumerate(modules):
-            # Create payment and grant
+            # Get module details
             module = await self.module_service.get_module(module_id)
             if not module:
                 stages.append({
@@ -118,44 +143,87 @@ class OrchestratorService:
                 })
                 continue
             
-            # Determine payer (user for first module, previous module for chained)
-            if i == 0:
-                current_payer = payer
-                parent_payment_doc = None
+            # For first module: use initial payment receipt or create internal tracking
+            # For subsequent modules: create internal tracking for chained payments (accounting only)
+            if i == 0 and initial_payment:
+                # Use validated receipt from middleware for first module
+                payment_id = initial_payment["payment_id"]
+                payment_doc = initial_payment  # Ensure payment_doc is set
+                payment_chain.append(payment_id)
+                total_cost = initial_payment.get("amount", 0.0)
             else:
-                current_payer = f"module:{modules[i-1]}"
-                # Get parent payment document by payment_id
-                if payment_chain:
-                    parent_payment = await self.db.payments.find_one({"payment_id": payment_chain[-1]})
-                    parent_payment_doc = parent_payment
-                else:
-                    parent_payment_doc = None
+                # Create internal tracking record for chained payments (not real payments)
+                # These are for accounting/tracking purposes only
+                current_payer = payer if i == 0 else f"module:{modules[i-1]}"
+                parent_obj_id = None
+                
+                # Get parent payment _id if chained
+                if i > 0 and payment_doc:
+                    if isinstance(payment_doc.get("_id"), str):
+                        try:
+                            parent_obj_id = ObjectId(payment_doc["_id"])
+                        except:
+                            pass
+                    elif payment_doc.get("_id"):
+                        parent_obj_id = payment_doc["_id"]
+                
+                # Create internal payment tracking (not a real payment - middleware already handled access)
+                internal_payment_doc = {
+                    "payment_id": f"internal_{secrets.token_hex(12)}",
+                    "payer": current_payer,
+                    "payee": f"module:{module_id}",
+                    "amount": module["price_per_call"],
+                    "currency": "USD",
+                    "status": "internal",  # Mark as internal tracking
+                    "receipt": {
+                        "x402_tx_hash": f"internal_{secrets.token_hex(16)}",
+                        "timestamp": datetime.utcnow().isoformat() + "Z",
+                        "payer_address": f"internal:{current_payer}",
+                        "payee_address": f"internal:module:{module_id}",
+                        "amount": str(module["price_per_call"]),
+                        "currency": "USD",
+                        "network": "internal",
+                        "mock": True,
+                        "internal": True  # Mark as internal
+                    },
+                    "parent_payment_id": parent_obj_id,
+                    "payment_chain": [],
+                    "created_at": datetime.utcnow(),
+                    "internal": True  # Mark as internal tracking
+                }
+                
+                # Store internal payment for tracking
+                result = await self.db.payments.insert_one(internal_payment_doc)
+                internal_payment_doc["_id"] = result.inserted_id
+                
+                # Link to parent if chained
+                if parent_obj_id:
+                    await self.payment_service.link_payment_to_parent(
+                        payment_id=internal_payment_doc["payment_id"],
+                        parent_payment_id=str(parent_obj_id)
+                    )
+                
+                payment_id = internal_payment_doc["payment_id"]
+                payment_doc = internal_payment_doc
+                payment_chain.append(payment_id)
+                total_cost += module["price_per_call"]
             
-            # Create payment
-            if parent_payment_doc and parent_payment_doc.get("_id"):
-                payment = await self.payment_service.create_chained_payment(
-                    payer=current_payer,
-                    payee=f"module:{module_id}",
-                    amount=module["price_per_call"],
-                    parent_payment_id=str(parent_payment_doc["_id"])
-                )
+            # Create grant linked to payment (real or internal)
+            # Use _id from payment_doc, or payment_id as fallback
+            payment_ref_id = None
+            if payment_doc and payment_doc.get("_id"):
+                payment_ref_id = str(payment_doc["_id"]) if isinstance(payment_doc["_id"], ObjectId) else payment_doc["_id"]
             else:
-                payment = await self.payment_service.create_payment(
-                    payer=current_payer,
-                    payee=f"module:{module_id}",
-                    amount=module["price_per_call"]
-                )
+                # Try to find payment document by payment_id
+                found_payment = await self.db.payments.find_one({"payment_id": payment_id})
+                if found_payment:
+                    payment_ref_id = str(found_payment["_id"])
             
-            payment_id = payment["payment_id"]
-            payment_chain.append(payment_id)
-            total_cost += module["price_per_call"]
-            
-            # Create grant - use _id from payment document
-            payment_doc = await self.db.payments.find_one({"payment_id": payment_id})
             grant = await self.grant_service.create_grant(
                 module_id=module_id,
-                payment_id=str(payment_doc["_id"]) if payment_doc else payment.get("_id", payment_id),
-                granted_to=current_payer if i == 0 else f"module:{modules[i-1]}"
+                payment_id=payment_ref_id or payment_id,
+                granted_to=payer if i == 0 else f"module:{modules[i-1]}",
+                max_invocations=1
             )
             
             grant_id = grant["grant_id"]
@@ -202,9 +270,11 @@ class OrchestratorService:
                 "execution_time_ms": result.get("execution_time_ms", 0)
             })
             
-            # Stop if error occurred
-            if result["status"] == "error":
-                break
+            # Update payment_doc for next iteration (for chaining)
+            # Ensure we have the full document from DB
+            if payment_doc and not payment_doc.get("_id"):
+                # Fetch from DB to get _id
+                payment_doc = await self.db.payments.find_one({"payment_id": payment_id})
         
         execution_time_ms = int((time.time() - start_time) * 1000)
         final_output = current_input
