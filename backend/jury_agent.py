@@ -2,6 +2,10 @@ import os
 import json
 from motor.motor_asyncio import AsyncIOMotorClient
 from openai import OpenAI
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # The Jury Agent's job is to "hear" a report of a hallucination
 # and decide if a Synapse should be pruned or flagged.

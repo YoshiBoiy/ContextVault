@@ -1,13 +1,16 @@
 from pymongo import MongoClient, TEXT
 from pymongo.operations import SearchIndexModel
 import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 def setup_neurovault_db():
-    uri = os.getenv("MONGODB_URL")
-    if not uri:
-        print("Error: MONGODB_URL environment variable not set.")
-        return
-
+    # MongoDB Atlas connection string
+    # Password is URL-encoded: @ becomes %40
+    uri = os.getenv("MONGODB_URL", "mongodb+srv://yash:Yash%402006@cluster0.h0ohv8.mongodb.net/?appName=Cluster0")
+    
     client = MongoClient(uri)
     db = client.neurovault
 

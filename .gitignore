@@ -12,6 +12,8 @@ node_modules/
 out/
 build/
 dist/
+.npm-cache/
+frontend/.npm-cache/
 
 # System
 .DS_Store
