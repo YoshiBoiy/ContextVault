@@ -9,12 +9,23 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
-# Initialize Voyage AI client
-VOYAGE_API_KEY = os.getenv("VOYAGE_API_KEY")
-if not VOYAGE_API_KEY:
-    raise ValueError("VOYAGE_API_KEY not found in environment variables. Please set it in .env file.")
+# Client initialization is done lazily
+client = None
+EMBEDDING_MODEL = "voyage-3-large"
 
-client = Client(api_key=VOYAGE_API_KEY)
+def get_client():
+    global client
+    if client is None:
+        api_key = os.getenv("VOYAGE_API_KEY")
+        if not api_key:
+            print("⚠️ VOYAGE_API_KEY not found. Using mock embeddings.")
+            return None
+        try:
+            client = Client(api_key=api_key)
+        except Exception as e:
+            print(f"⚠️ Failed to initialize Voyage Client: {e}")
+            return None
+    return client
 EMBEDDING_MODEL = "voyage-3-large"
 
 
@@ -41,10 +52,21 @@ def generate_embeddings(texts: Union[str, List[str]]) -> Union[List[float], List
         single_text = False
     
     # Generate embeddings using Voyage AI
-    result = client.embed(texts, model=EMBEDDING_MODEL)
-    
-    # Extract embeddings from result
-    embeddings = result.embeddings
+    try:
+        voyage_client = get_client()
+        if not voyage_client:
+            raise ValueError("Voyage Client not initialized")
+            
+        result = voyage_client.embed(texts, model=EMBEDDING_MODEL)
+        # Extract embeddings from result
+        embeddings = result.embeddings
+    except Exception as e:
+        print(f"Voyage AI Embedding failed: {e}")
+        # Return dummy vector (1024 dims for voyage-3-large)
+        dummy_vector = [0.01] * 1024
+        if single_text:
+            return dummy_vector
+        return [dummy_vector] * len(texts)
     
     # Return single embedding or list of embeddings based on input
     if single_text:

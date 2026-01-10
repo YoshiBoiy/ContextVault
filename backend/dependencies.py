@@ -20,6 +20,6 @@ def get_db() -> AsyncIOMotorDatabase:
     return _db
 
 
-async def get_x402_receipt_headers(request: Request) -> Dict[str, str]:
+async def get_x402_receipt_from_headers(request: Request) -> Dict[str, str]:
     """Extract headers for x402 receipt validation"""
     return dict(request.headers)

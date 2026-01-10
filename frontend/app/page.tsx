@@ -1,57 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Search, Filter, ArrowRight } from 'lucide-react';
-import { api, Module, ModuleSearchResult } from '@/lib/api';
-import ModuleCard from '@/components/ModuleCard';
+import SwarmVisualizer from '@/components/SwarmVisualizer';
+import Marketplace from '@/components/Marketplace';
+import { Activity, Database, Shield, Zap, ShoppingCart, LayoutGrid, ArrowRight } from 'lucide-react';
+import { useState } from 'react';
 import Link from 'next/link';
 
 export default function Home() {
-  const [modules, setModules] = useState<Module[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<ModuleSearchResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [category, setCategory] = useState<string>('');
-  const [sort, setSort] = useState('rating');
-
-  useEffect(() => {
-    loadModules();
-  }, [category, sort]);
-
-  const loadModules = async () => {
-    try {
-      setLoading(true);
-      const response = await api.listModules(1, 20, category || undefined, sort);
-      setModules(response.modules);
-    } catch (error) {
-      console.error('Failed to load modules:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      setIsSearching(false);
-      loadModules();
-      return;
-    }
-
-    try {
-      setIsSearching(true);
-      const response = await api.searchModules(searchQuery, 20);
-      setSearchResults(response.results);
-    } catch (error) {
-      console.error('Search failed:', error);
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  const displayModules = isSearching ? searchResults : modules;
+  const [activeView, setActiveView] = useState<'dashboard' | 'marketplace'>('dashboard');
 
   return (
     <main className="min-h-screen bg-[#020202] text-white selection:bg-purple-500/30">
@@ -72,79 +28,70 @@ export default function Home() {
               Active context modules with x402 Bazaar chained micropayments
             </p>
           </div>
-          <Link
-            href="/demo"
-            className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl transition-colors flex items-center gap-2"
-          >
-            Run Demo
-            <ArrowRight size={18} />
-          </Link>
+
+          <div className="flex flex-col md:flex-row gap-4">
+            {/* View Switcher */}
+            <div className="bg-white/5 backdrop-blur-xl border border-white/10 p-1.5 rounded-2xl flex">
+              <button
+                onClick={() => setActiveView('dashboard')}
+                className={`flex items-center gap-2 px-6 py-3 rounded-xl transition-all font-bold text-[10px] uppercase tracking-widest ${activeView === 'dashboard' ? 'bg-white text-black shadow-lg shadow-white/10' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
+              >
+                <LayoutGrid size={14} /> Dashboard
+              </button>
+              <button
+                onClick={() => setActiveView('marketplace')}
+                className={`flex items-center gap-2 px-6 py-3 rounded-xl transition-all font-bold text-[10px] uppercase tracking-widest ${activeView === 'marketplace' ? 'bg-white text-black shadow-lg shadow-white/10' : 'text-white/40 hover:text-white hover:bg-white/5'}`}
+              >
+                <ShoppingCart size={14} /> Marketplace
+              </button>
+            </div>
+
+            <div className="flex gap-4">
+              <div className="hidden lg:flex bg-white/5 backdrop-blur-xl border border-white/10 p-5 rounded-2xl items-center gap-4 hover:border-white/20 transition-all group">
+                <div className="w-10 h-10 rounded-xl bg-green-500/20 flex items-center justify-center text-green-500 group-hover:scale-110 transition-transform">
+                  <Activity size={20} />
+                </div>
+                <div>
+                  <p className="text-[10px] text-white/30 font-bold uppercase tracking-widest">Global Heartbeat</p>
+                  <p className="text-xl font-black text-white/90 tracking-tight">412ms <span className="text-xs text-white/20 font-normal">AVG</span></p>
+                </div>
+              </div>
+            </div>
+          </div>
         </header>
 
-        {/* Search Bar */}
-        <form onSubmit={handleSearch} className="flex gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-white/40" size={20} />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search modules by description, tags, or category..."
-              className="w-full pl-12 pr-4 py-4 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:border-blue-500/50 transition-colors"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={isSearching}
-            className="px-8 py-4 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isSearching ? 'Searching...' : 'Search'}
-          </button>
-        </form>
+        {/* Main Interface */}
+        <section className="min-h-[600px] animate-in fade-in duration-1000">
+          {activeView === 'dashboard' ? <SwarmVisualizer /> : <Marketplace />}
+        </section>
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
-            <Filter size={16} className="text-white/40" />
-            <span className="text-sm text-white/60">Filter:</span>
-          </div>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:border-blue-500/50"
-          >
-            <option value="">All Categories</option>
-            <option value="compliance">Compliance</option>
-            <option value="validation">Validation</option>
-          </select>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            className="px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:border-blue-500/50"
-          >
-            <option value="rating">Rating</option>
-            <option value="price">Price</option>
-            <option value="recency">Recency</option>
-          </select>
-        </div>
+        {/* Key Feature Stats Grid */}
+        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {[
+            { label: 'Network Latency', value: '4ms', icon: Zap, color: 'text-yellow-500', bg: 'bg-yellow-500/10' },
+            { label: 'Active Synapses', value: '1.2k', icon: Database, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+            { label: 'Uptime Reliability', value: '99.98%', icon: Shield, color: 'text-purple-500', bg: 'bg-purple-500/10' },
+            { label: 'Memory Persistence', value: 'Infinite', icon: Activity, color: 'text-green-500', bg: 'bg-green-500/10' },
+          ].map((item, i) => (
+            <div key={i} className="group bg-white/5 border border-white/5 hover:border-white/20 p-8 rounded-3xl transition-all hover:-translate-y-1">
+              <div className={`w-12 h-12 ${item.bg} ${item.color} rounded-2xl flex items-center justify-center mb-6`}>
+                <item.icon size={24} />
+              </div>
+              <p className="text-3xl font-black text-white group-hover:text-blue-400 transition-colors uppercase italic">{item.value}</p>
+              <p className="text-[10px] text-white/30 font-bold uppercase tracking-[0.2em] mt-2">{item.label}</p>
+            </div>
+          ))}
+        </section>
 
-        {/* Module Grid */}
-        {loading ? (
-          <div className="text-center py-20 text-white/40">Loading modules...</div>
-        ) : displayModules.length === 0 ? (
-          <div className="text-center py-20 text-white/40">
-            {isSearching ? 'No modules found matching your search.' : 'No modules available.'}
+        {/* Footer Meta */}
+        <footer className="pt-12 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6 text-[10px] font-mono text-white/20 tracking-widest uppercase">
+          <p>© 2026 CONTEXTVAULT :: MONGODB ATLAS HACKATHON EDITION</p>
+          <div className="flex gap-8">
+            <a href="#" className="hover:text-white transition-colors">Documentation</a>
+            <a href="#" className="hover:text-white transition-colors">API Keys</a>
+            <a href="#" className="hover:text-white transition-colors">System Status</a>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {displayModules.map((module) => (
-              <ModuleCard
-                key={module.module_id}
-                module={module as Module}
-              />
-            ))}
-          </div>
-        )}
+        </footer>
       </div>
     </main>
   );

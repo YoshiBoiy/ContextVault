@@ -1,5 +1,5 @@
 """Module invocation routes"""
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from motor.motor_asyncio import AsyncIOMotorDatabase
 import time
 import secrets
@@ -25,6 +25,7 @@ def get_module_service(db: AsyncIOMotorDatabase = Depends(get_db)) -> ModuleRegi
 @router.post("/invoke", response_model=InvokeResponse)
 async def invoke_module(
     invoke_request: InvokeRequest,
+    request: Request,
     db: AsyncIOMotorDatabase = Depends(get_db)
 ):
     """Invoke a module with an access grant"""
@@ -70,6 +71,25 @@ async def invoke_module(
                 
                 # Use grant
                 await grant_service.use_grant(invoke_request.grant_id)
+                
+                # Broadcast usage to swarm for live feedback
+                try:
+                    import json
+                    manager = getattr(request.app.state, "manager", None)
+                    if manager:
+                        signal = {
+                            "type": "USAGE_HEARTBEAT",
+                            "module_id": invoke_request.module_id,
+                            "execution_time_ms": execution_time_ms,
+                            "data": {
+                                "name": module.get("name", invoke_request.module_id),
+                                "status": "active",
+                                "timestamp": time.time()
+                            }
+                        }
+                        await manager.broadcast(json.dumps(signal))
+                except Exception as e:
+                    print(f"Usage broadcast failed: {e}")
                 
                 # Log usage event
                 grant = grant_data

@@ -12,4 +12,5 @@ pypdf
 httpx
 PyJWT
 PyJWT[crypto]
+mcp
 

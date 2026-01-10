@@ -8,12 +8,13 @@ import {
     Float,
     MeshWobbleMaterial,
     Stars,
-    Line
+    Line,
+    Text
 } from '@react-three/drei';
 import { Bloom, EffectComposer, Noise } from '@react-three/postprocessing';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
-import { Zap, Terminal, Activity, Database, Shield } from 'lucide-react';
+import { Zap, Terminal, Activity, Database, Shield, ShoppingCart, CheckCircle2, ArrowRight } from 'lucide-react';
 
 function Connection({ start, end, isPulsing }: { start: [number, number, number], end: [number, number, number], isPulsing: boolean }) {
     const lineRef = useRef<any>(null);
@@ -76,22 +77,40 @@ function Agent({ position, color, speed, isPulsing }: { position: [number, numbe
     );
 }
 
-function ContextNode({ isPulsing }: { isPulsing: boolean }) {
+function SynapseNode({ isPulsing, synapse }: { isPulsing: boolean, synapse: any }) {
+    // Map status to colors
+    const getStatusColor = (status: string) => {
+        switch (status?.toUpperCase()) {
+            case 'FLAG':
+            case 'FLAGGED':
+                return '#ffaa00'; // Amber
+            case 'PRUNE':
+            case 'PRUNED':
+                return '#444444'; // Gray
+            case 'CLEAR':
+            case 'ACTIVE':
+            default:
+                return '#00f2ff'; // Cyan
+        }
+    };
+
+    const color = getStatusColor(synapse?.status);
+
     return (
         <group>
             {/* Outer Glow */}
             <Sphere args={[1.2, 32, 32]}>
-                <meshBasicMaterial color={isPulsing ? "#ff0000" : "#0000ff"} transparent opacity={0.1} />
+                <meshBasicMaterial color={isPulsing ? "#ff0000" : (color)} transparent opacity={0.1} />
             </Sphere>
 
             {/* Core */}
             <Sphere args={[0.8, 64, 64]}>
                 <MeshDistortMaterial
-                    color={isPulsing ? "#ff3333" : "#4444ff"}
+                    color={isPulsing ? "#ff3333" : color}
                     speed={isPulsing ? 5 : 2}
                     distort={isPulsing ? 0.6 : 0.3}
                     radius={1}
-                    emissive={isPulsing ? "#ff0000" : "#000055"}
+                    emissive={isPulsing ? "#ff0000" : color}
                     emissiveIntensity={isPulsing ? 15 : 2}
                 />
             </Sphere>
@@ -106,13 +125,41 @@ function ContextNode({ isPulsing }: { isPulsing: boolean }) {
                     emissiveIntensity={isPulsing ? 20 : 5}
                 />
             </Sphere>
+
+            {/* Status Indicator Label */}
+            {synapse?.name && (
+                <Text
+                    position={[0, 2.2, 0]}
+                    fontSize={0.25}
+                    color="white"
+                    anchorX="center"
+                    anchorY="middle"
+                    font="/fonts/Inter-Bold.woff"
+                >
+                    {synapse.name.toUpperCase()}
+                </Text>
+            )}
+
+            {synapse?.status && synapse.status !== 'active' && (
+                <Text
+                    position={[0, 1.8, 0]}
+                    fontSize={0.2}
+                    color={color}
+                    anchorX="center"
+                    anchorY="middle"
+                >
+                    {synapse.status.toUpperCase()}
+                </Text>
+            )}
         </group>
     );
 }
 
 export default function SwarmVisualizer() {
+    console.log('--- SwarmVisualizer Loaded (v2) ---');
     const [isPulsing, setIsPulsing] = useState(false);
     const [isMounted, setIsMounted] = useState(false);
+    const [activeSynapse, setActiveSynapse] = useState<any>(null);
     const [logs, setLogs] = useState<{ msg: string, type: string, id: string, time: string }[]>([]);
 
     const agents = useMemo(() => [
@@ -132,26 +179,58 @@ export default function SwarmVisualizer() {
             { msg: "SWARM: AGENT ALPHA-1 CONNECTED", type: "agent", id: "2", time: now },
         ]);
 
-        // Attempt to connect to local WebSocket
         const connect = () => {
             try {
                 const ws = new WebSocket('ws://localhost:8000/ws/swarm');
                 ws.onmessage = (event) => {
                     const data = JSON.parse(event.data);
-                    if (data.type === 'CONTEXT_ITEM_UPDATE') {
-                        setIsPulsing(true);
-                        setTimeout(() => setIsPulsing(false), 3000);
+                    const now = new Date().toLocaleTimeString('en-US', { hour12: false });
 
-                        const now = new Date().toLocaleTimeString('en-US', { hour12: false });
+                    // Handle purchase activation
+                    if (data.type === 'MODULE_ACTIVATED') {
+                        setIsPulsing(true);
+                        const synapseData = data.data;
+                        setActiveSynapse(synapseData);
                         setLogs(prev => [
                             ...prev.slice(-10),
-                            { msg: `CONTEXT UPDATE: ${data.data._id || 'Unknown'}`, type: "event", id: Date.now().toString(), time: now },
-                            { msg: `UPDATING CONTEXT AWARENESS...`, type: "push", id: (Date.now() + 1).toString(), time: now }
+                            { msg: `X402: PURCHASE VERIFIED [${data.tx_hash.slice(0, 8)}...]`, type: "push", id: Date.now().toString(), time: now },
+                            { msg: `SWARM: INJECTING ${synapseData.name}...`, type: "push", id: (Date.now() + 1).toString(), time: now }
+                        ]);
+                        setTimeout(() => setIsPulsing(false), 3000);
+                        return;
+                    }
+
+                    // Handle usage heartbeats
+                    if (data.type === 'USAGE_HEARTBEAT') {
+                        setIsPulsing(true);
+                        const synapseData = data.data;
+                        setActiveSynapse({ ...synapseData, synapse_id: data.module_id });
+                        setLogs(prev => [
+                            ...prev.slice(-10),
+                            { msg: `USAGE: ${synapseData.name} invoked (${data.execution_time_ms}ms)`, type: "atlas", id: Date.now().toString(), time: now }
+                        ]);
+                        setTimeout(() => setIsPulsing(false), 1000);
+                        return;
+                    }
+
+                    // Handle updates (impulses and drift)
+                    if (data.type === 'UPDATE' || data.type === 'PIVOT') {
+                        setIsPulsing(true);
+                        const synapseData = data.data || { synapse_id: data.synapse_id, status: data.action || 'active', name: data.synapse_id };
+                        setActiveSynapse(synapseData);
+                        setTimeout(() => setIsPulsing(false), 3000);
+
+                        const status = (synapseData.status || synapseData.action)?.toUpperCase();
+
+                        setLogs(prev => [
+                            ...prev.slice(-10),
+                            { msg: `IMPULSE: ${synapseData.name || synapseData.synapse_id} [${status || 'ACTIVE'}]`, type: "event", id: Date.now().toString(), time: now },
+                            { msg: status === 'PRUNE' ? `PRUNING SYNAPSE DATA...` : (data.type === 'PIVOT' ? `JURY PIVOT: ${data.reason.slice(0, 30)}...` : `PUSHING PIVOT TO SWARM...`), type: data.type === 'PIVOT' ? 'push' : 'event', id: (Date.now() + 1).toString(), time: now }
                         ]);
                     }
                 };
                 ws.onopen = () => console.log('WebSocket Connected');
-                ws.onclose = () => setTimeout(connect, 2000); // Reconnect logic
+                ws.onclose = () => setTimeout(connect, 2000);
             } catch (e) {
                 setTimeout(connect, 2000);
             }
@@ -159,21 +238,16 @@ export default function SwarmVisualizer() {
         connect();
     }, []);
 
+    if (!isMounted) return null;
+
     return (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* 3D Visualizer - 2/3 width */}
             <div className="lg:col-span-2 h-[600px] bg-[#020202] rounded-2xl overflow-hidden border border-white/5 relative group">
                 <div className="absolute top-6 left-6 z-10 flex flex-col gap-1 pointer-events-none">
                     <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-blue-500/80 uppercase">
                         <Activity size={12} className="animate-pulse" /> Live Neural State
                     </div>
-                    <h2 className="text-2xl font-black text-white/90 tracking-tighter">SWARM_VIEWER_01</h2>
-                </div>
-
-                <div className="absolute bottom-6 left-6 z-10 text-[9px] font-mono text-white/30 space-y-1 pointer-events-none">
-                    <p>COORDS: 40.7128° N, 74.0060° W</p>
-                    <p>LATENCY: 0.24ms</p>
-                    <p>THROUGHPUT: 1.2GB/s</p>
+                    <h2 className="text-2xl font-black text-white/90 tracking-tighter uppercase tracking-[-0.05em]">SWARM_VIEWER_01</h2>
                 </div>
 
                 <Canvas camera={{ position: [0, 0, 15], fov: 45 }}>
@@ -182,7 +256,7 @@ export default function SwarmVisualizer() {
                     <ambientLight intensity={0.2} />
                     <pointLight position={[10, 10, 10]} intensity={1} />
 
-                    <ContextNode isPulsing={isPulsing} />
+                    <SynapseNode isPulsing={isPulsing} synapse={activeSynapse} />
 
                     {agents.map(agent => (
                         <Agent key={agent.id} position={agent.pos} color={agent.color} speed={agent.speed} isPulsing={isPulsing} />
@@ -196,28 +270,58 @@ export default function SwarmVisualizer() {
                     </EffectComposer>
                 </Canvas>
 
-                {/* Scanline Overlay */}
-                <div className="absolute inset-0 pointer-events-none bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_4px,3px_100%] opacity-20"></div>
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black to-transparent pointer-events-none"></div>
+
+                {/* Quick Demo Controls */}
+                <div className="absolute bottom-6 left-6 z-20 flex flex-col gap-3">
+                    <div className="bg-black/60 backdrop-blur-xl border border-white/10 p-5 rounded-3xl space-y-4 shadow-2xl">
+                        <p className="text-[9px] font-black text-white/40 uppercase tracking-[0.3em]">Demo Orchestration</p>
+                        <div className="grid grid-cols-1 gap-3">
+                            <button
+                                onClick={async () => {
+                                    try {
+                                        await fetch('http://localhost:8000/api/synapses/test', { method: 'POST' });
+                                    } catch (e) { console.error(e); }
+                                }}
+                                className="flex items-center justify-between gap-6 px-5 py-3 bg-blue-500/10 border border-blue-500/20 rounded-2xl text-blue-400 hover:bg-blue-500 hover:text-white transition-all group"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <Zap size={16} className="group-hover:animate-pulse" />
+                                    <span className="text-[11px] font-black uppercase tracking-widest">Trigger Impulse</span>
+                                </div>
+                                <ArrowRight size={14} className="opacity-0 group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all" />
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    try {
+                                        await fetch('http://localhost:8000/api/governance/drift-demo', { method: 'POST' });
+                                    } catch (e) { console.error(e); }
+                                }}
+                                className="flex items-center justify-between gap-6 px-5 py-3 bg-purple-500/10 border border-purple-500/20 rounded-2xl text-purple-400 hover:bg-purple-500 hover:text-white transition-all group"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <Shield size={16} className="group-hover:scale-110 transition-transform" />
+                                    <span className="text-[11px] font-black uppercase tracking-widest">Force Drift Demo</span>
+                                </div>
+                                <ArrowRight size={14} className="opacity-0 group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0 transition-all" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            {/* Stats & Logs - 1/3 width */}
             <div className="flex flex-col gap-6">
-                {/* Real-time Logs */}
                 <div className="flex-1 bg-[#050505] border border-white/5 rounded-2xl overflow-hidden flex flex-col shadow-inner">
                     <div className="px-5 py-4 border-b border-white/5 bg-white/5 flex justify-between items-center">
                         <div className="flex items-center gap-2 text-xs font-bold text-white/70 tracking-widest uppercase">
                             <Terminal size={14} className="text-blue-500" /> Neural Bus Logs
                         </div>
-                        <div className="flex gap-1.5">
-                            <div className="w-2 h-2 rounded-full bg-red-500/50"></div>
-                            <div className="w-2 h-2 rounded-full bg-yellow-500/50"></div>
-                            <div className="w-2 h-2 rounded-full bg-green-500/50"></div>
-                        </div>
+                        <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
                     </div>
 
-                    <div className="flex-1 p-5 font-mono text-[10px] space-y-2 overflow-y-auto overflow-x-hidden scrollbar-hide bg-[linear-gradient(to_bottom,transparent,rgba(0,0,0,0.2))]">
-                        {isMounted && logs.map((log) => (
-                            <div key={log.id} className="flex gap-3 group">
+                    <div className="flex-1 p-5 font-mono text-[10px] space-y-2 overflow-y-auto overflow-x-hidden scrollbar-hide">
+                        {logs.map((log) => (
+                            <div key={log.id} className="flex gap-3 animate-in slide-in-from-left-2 duration-300">
                                 <span className="text-white/20 whitespace-nowrap">[{log.time}]</span>
                                 <span className={
                                     log.type === 'push' ? 'text-red-400 font-bold' :
@@ -226,28 +330,24 @@ export default function SwarmVisualizer() {
                                 }>{log.msg}</span>
                             </div>
                         ))}
-                        {isPulsing && (
-                            <div className="flex gap-3 animate-pulse">
-                                <span className="text-red-500 font-bold tracking-widest text-[8px] uppercase">{">>>"} INTERRUPT SIGNAL PROPAGATING</span>
-                            </div>
-                        )}
-                        <div id="logs-end"></div>
                     </div>
                 </div>
 
-                {/* Active Mini Stats */}
                 <div className="bg-[#050505] border border-white/5 rounded-2xl p-5 flex flex-col gap-4">
                     <div className="flex items-center gap-2 text-xs font-bold text-white/70 tracking-widest uppercase">
                         <Shield size={14} className="text-purple-500" /> Governance Sync
                     </div>
                     <div className="grid grid-cols-2 gap-4">
-                        <div className="p-3 rounded-xl bg-white/5 border border-white/5">
-                            <p className="text-[10px] text-white/40 uppercase mb-1">Hallucination Mitigation</p>
-                            <p className="text-lg font-black text-green-500">ACTIVE</p>
+                        <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-1">
+                            <p className="text-[8px] text-white/30 uppercase font-black tracking-widest">Hallucination Mitigation</p>
+                            <div className="flex items-center gap-2">
+                                <CheckCircle2 size={14} className="text-green-500" />
+                                <p className="text-sm font-black text-white">ACTIVE</p>
+                            </div>
                         </div>
-                        <div className="p-3 rounded-xl bg-white/5 border border-white/5">
-                            <p className="text-[10px] text-white/40 uppercase mb-1">Pruning Confidence</p>
-                            <p className="text-lg font-black text-blue-400">99.2%</p>
+                        <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex flex-col gap-1">
+                            <p className="text-[8px] text-white/30 uppercase font-black tracking-widest">Jury Confidence</p>
+                            <p className="text-sm font-black text-blue-400 tracking-tighter">99.2%</p>
                         </div>
                     </div>
                 </div>
