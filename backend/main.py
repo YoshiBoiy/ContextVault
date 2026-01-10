@@ -12,6 +12,9 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
+# Add parent directory to Python path to enable imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 try:
     from drift_detector import detect_semantic_drift
     from jury_agent import JuryAgent
@@ -20,9 +23,6 @@ except ImportError:
     from .drift_detector import detect_semantic_drift
     from .jury_agent import JuryAgent
     from .marketplace_agent import MarketplaceAgent
-
-# Add parent directory to Python path to enable imports
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 app = FastAPI(title="ContextVault x402 MVP API")
 
