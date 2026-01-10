@@ -9,4 +9,7 @@ voyageai
 langchain
 langchain-community
 pypdf
+httpx
+PyJWT
+PyJWT[crypto]
 

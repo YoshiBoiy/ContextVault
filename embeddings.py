@@ -52,15 +52,18 @@ def generate_embeddings(texts: Union[str, List[str]]) -> Union[List[float], List
     return embeddings
 
 
-def generate_embedding_for_synapse(content: str) -> List[float]:
+def generate_embedding_for_context_item(content: str) -> List[float]:
     """
-    Convenience function to generate embedding for a synapse content.
+    Convenience function to generate embedding for a context item.
     
     Args:
-        content: The content text of a synapse
+        content: The content text of a context item
         
     Returns:
         List of floats representing the embedding vector
     """
     return generate_embeddings(content)
+
+# Alias for backward compatibility
+generate_embedding_for_synapse = generate_embedding_for_context_item
 

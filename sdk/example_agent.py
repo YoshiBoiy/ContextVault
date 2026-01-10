@@ -1,17 +1,17 @@
-from neurovault_sdk import NeuroVaultClient
+from contextvault_sdk import ContextVaultClient
 import asyncio
 
 async def main():
     # 1. Initialize the client
-    vault = NeuroVaultClient()
+    vault = ContextVaultClient()
 
-    # 2. Define how the agent reacts to a context update (impulse)
-    @vault.on_impulse
-    async def handle_update(synapse):
+    # 2. Define how the agent reacts to a context update
+    @vault.on_update
+    async def handle_update(item):
         print("\n" + "="*50)
-        print(f"NEURAL IMPULSE RECEIVED: {synapse['name']}")
-        print(f"NEW CONTEXT: {synapse['content']}")
-        print("AGENT STATUS: PIVOTING REASONING STRATEGY...")
+        print(f"CONTEXT UPDATE RECEIVED: {item.get('_id', 'Unknown')}")
+        print(f"NEW CONTEXT: {item.get('content_text', 'No content')}")
+        print("AGENT STATUS: UPDATING CONTEXT AWARENESS...")
         print("="*50 + "\n")
 
     # 3. Start the connection

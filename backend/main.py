@@ -1,22 +1,29 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import asyncio
 import json
 import os
+import sys
 import time
 from typing import List, Dict
 from dotenv import load_dotenv
 
+# Add parent directory to Python path to enable imports
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 # Load environment variables from .env file
 load_dotenv()
-
-app = FastAPI()
 
 # MongoDB Atlas Config
 # Password is URL-encoded: @ becomes %40
 MONGODB_URL = os.getenv("MONGODB_URL", "mongodb+srv://yash:Yash%402006@cluster0.h0ohv8.mongodb.net/?appName=Cluster0")
 client = AsyncIOMotorClient(MONGODB_URL)
-db = client.neurovault
+db = client.packs
+
+# Make db available as dependency
+from backend.dependencies import set_db
+set_db(db)
 
 # Track connected agents
 class ConnectionManager:
@@ -51,37 +58,37 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 # Change Stream Listener with retry logic
-async def watch_synapses():
-    """Watch for changes in the synapses collection and broadcast to connected clients"""
+async def watch_context_items():
+    """Watch for changes in the context_items collection and broadcast to connected clients"""
     while True:
         try:
-            print("NeuroVault: Starting Atlas Change Stream listener...")
+            print("ContextVault: Starting Atlas Change Stream listener...")
             # Test connection first
             await client.admin.command('ping')
             print("✓ MongoDB connection verified")
             
-            # Open change stream
-            async with db.synapses.watch(
+            # Open change stream on context_items
+            async with db.context_items.watch(
                 full_document="updateLookup",
                 pipeline=[{"$match": {"operationType": {"$in": ["insert", "update", "replace"]}}}]
             ) as stream:
-                print("✓ NeuroVault: Successfully attached to synapses Change Stream.")
+                print("✓ ContextVault: Successfully attached to context_items Change Stream.")
                 
                 async for change in stream:
                     try:
                         operation_type = change.get("operationType")
-                        print(f"NeuroVault: [CHANGE] {operation_type} detected")
+                        print(f"ContextVault: [CHANGE] {operation_type} detected")
                         
                         # Handle different operation types
                         if operation_type in ["insert", "update", "replace"]:
                             # For updates, we need the full document
                             if "fullDocument" in change:
-                                updated_synapse = change["fullDocument"]
+                                updated_item = change["fullDocument"]
                             elif "documentKey" in change and operation_type == "update":
                                 # For updates without fullDocument, fetch the document
                                 doc_id = change["documentKey"].get("_id")
-                                updated_synapse = await db.synapses.find_one({"_id": doc_id})
-                                if not updated_synapse:
+                                updated_item = await db.context_items.find_one({"_id": doc_id})
+                                if not updated_item:
                                     print(f"Warning: Document {doc_id} not found after update")
                                     continue
                             else:
@@ -89,22 +96,22 @@ async def watch_synapses():
                                 continue
                             
                             # Clean up _id for JSON serialization
-                            if "_id" in updated_synapse:
-                                updated_synapse["_id"] = str(updated_synapse["_id"])
+                            if "_id" in updated_item:
+                                updated_item["_id"] = str(updated_item["_id"])
                             
-                            synapse_name = updated_synapse.get('name', 'Unknown')
-                            print(f"NeuroVault: [IMPULSE] Synapse updated: {synapse_name}")
+                            item_id = updated_item.get('_id', 'Unknown')
+                            print(f"ContextVault: [UPDATE] Context item updated: {item_id}")
                             
                             payload = {
-                                "type": "SYNAPSE_UPDATE",
-                                "data": updated_synapse
+                                "type": "CONTEXT_ITEM_UPDATE",
+                                "data": updated_item
                             }
                             
                             # Broadcast to all connected clients
                             await manager.broadcast(json.dumps(payload))
-                            print(f"✓ Broadcasted update for: {synapse_name}")
+                            print(f"✓ Broadcasted update for context item: {item_id}")
                         else:
-                            print(f"NeuroVault: Ignoring operation type: {operation_type}")
+                            print(f"ContextVault: Ignoring operation type: {operation_type}")
                             
                     except Exception as e:
                         print(f"Error processing change event: {e}")
@@ -119,50 +126,66 @@ async def watch_synapses():
             print("Retrying in 5 seconds...")
             await asyncio.sleep(5)
 
-@app.on_event("startup")
-async def startup_event():
-    # Start the change stream listener in the background
-    asyncio.create_task(watch_synapses())
+# FastAPI app with lifespan handler
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Start the change stream listener in the background
+    asyncio.create_task(watch_context_items())
+    yield
+    # Shutdown: Cleanup if needed
+    pass
+
+app = FastAPI(title="ContextVault x402 MVP API", lifespan=lifespan)
+
+# Add CORS middleware to allow frontend requests
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/")
 async def root():
-    return {"status": "NeuroVault Relay Live"}
+    return {"status": "ContextVault x402 MVP API Live"}
 
-@app.get("/api/synapses")
-async def get_synapses():
-    """Get all synapses from the database"""
+@app.get("/api/context-items")
+async def get_context_items(pack_id: str = None, limit: int = 20):
+    """Get context items from the database, optionally filtered by pack_id"""
     try:
-        synapses = []
-        async for synapse in db.synapses.find({}):
-            synapse["_id"] = str(synapse["_id"])
-            synapses.append(synapse)
-        return {"synapses": synapses, "count": len(synapses)}
+        query = {}
+        if pack_id:
+            query["pack_id"] = pack_id
+        
+        items = []
+        async for item in db.context_items.find(query).limit(limit):
+            item["_id"] = str(item["_id"])
+            # Don't return embeddings in list view
+            if "content_embedding" in item:
+                del item["content_embedding"]
+            items.append(item)
+        return {"items": items, "count": len(items)}
     except Exception as e:
         return {"error": str(e), "type": type(e).__name__}
 
-@app.post("/api/synapses/test")
-async def test_synapse_update():
-    """Test endpoint to create/update a synapse and trigger change stream"""
+@app.get("/api/context-packs")
+async def get_context_packs(space: str = None):
+    """Get context packs from the database, optionally filtered by space"""
     try:
-        test_synapse = {
-            "name": f"Test Synapse {int(time.time())}",
-            "type": "test",
-            "content": "This is a test synapse to verify change streams are working",
-            "version": 1,
-            "status": "active",
-            "created_at": time.time()
-        }
-        result = await db.synapses.insert_one(test_synapse)
-        return {
-            "status": "success",
-            "message": "Test synapse created",
-            "id": str(result.inserted_id),
-            "synapse": {**test_synapse, "_id": str(result.inserted_id)},
-            "active_connections": len(manager.active_connections)
-        }
+        query = {}
+        if space:
+            query["space"] = space
+        
+        packs = []
+        async for pack in db.context_packs.find(query):
+            pack["_id"] = str(pack["_id"])
+            packs.append(pack)
+        return {"packs": packs, "count": len(packs)}
     except Exception as e:
-        import traceback
-        return {"error": str(e), "type": type(e).__name__, "traceback": traceback.format_exc()}
+        return {"error": str(e), "type": type(e).__name__}
 
 @app.websocket("/ws/swarm")
 async def websocket_endpoint(websocket: WebSocket):
@@ -174,6 +197,14 @@ async def websocket_endpoint(websocket: WebSocket):
             # Handle client-to-server messages if needed
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+
+# Include all API routes
+from backend.routes import modules, payments, invoke, orchestrate
+
+app.include_router(modules.router)
+app.include_router(payments.router)
+app.include_router(invoke.router)
+app.include_router(orchestrate.router)
 
 if __name__ == "__main__":
     import uvicorn

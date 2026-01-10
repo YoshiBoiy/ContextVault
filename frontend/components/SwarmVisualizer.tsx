@@ -76,7 +76,7 @@ function Agent({ position, color, speed, isPulsing }: { position: [number, numbe
     );
 }
 
-function SynapseNode({ isPulsing }: { isPulsing: boolean }) {
+function ContextNode({ isPulsing }: { isPulsing: boolean }) {
     return (
         <group>
             {/* Outer Glow */}
@@ -127,8 +127,8 @@ export default function SwarmVisualizer() {
         setIsMounted(true);
         const now = new Date().toLocaleTimeString('en-US', { hour12: false });
         setLogs([
-            { msg: "SYSTEM: NEURAL BUS INITIALIZED", type: "system", id: "0", time: now },
-            { msg: "ATLAS: CHANGE STREAM ACTIVE (synapses.v1)", type: "atlas", id: "1", time: now },
+            { msg: "SYSTEM: CONTEXT VAULT INITIALIZED", type: "system", id: "0", time: now },
+            { msg: "ATLAS: CHANGE STREAM ACTIVE (context_items.v1)", type: "atlas", id: "1", time: now },
             { msg: "SWARM: AGENT ALPHA-1 CONNECTED", type: "agent", id: "2", time: now },
         ]);
 
@@ -138,15 +138,15 @@ export default function SwarmVisualizer() {
                 const ws = new WebSocket('ws://localhost:8000/ws/swarm');
                 ws.onmessage = (event) => {
                     const data = JSON.parse(event.data);
-                    if (data.type === 'SYNAPSE_UPDATE') {
+                    if (data.type === 'CONTEXT_ITEM_UPDATE') {
                         setIsPulsing(true);
                         setTimeout(() => setIsPulsing(false), 3000);
 
                         const now = new Date().toLocaleTimeString('en-US', { hour12: false });
                         setLogs(prev => [
                             ...prev.slice(-10),
-                            { msg: `IMPULSE DETECTED: ${data.data.name}`, type: "event", id: Date.now().toString(), time: now },
-                            { msg: `PUSHING PIVOT TO SWARM...`, type: "push", id: (Date.now() + 1).toString(), time: now }
+                            { msg: `CONTEXT UPDATE: ${data.data._id || 'Unknown'}`, type: "event", id: Date.now().toString(), time: now },
+                            { msg: `UPDATING CONTEXT AWARENESS...`, type: "push", id: (Date.now() + 1).toString(), time: now }
                         ]);
                     }
                 };
@@ -182,7 +182,7 @@ export default function SwarmVisualizer() {
                     <ambientLight intensity={0.2} />
                     <pointLight position={[10, 10, 10]} intensity={1} />
 
-                    <SynapseNode isPulsing={isPulsing} />
+                    <ContextNode isPulsing={isPulsing} />
 
                     {agents.map(agent => (
                         <Agent key={agent.id} position={agent.pos} color={agent.color} speed={agent.speed} isPulsing={isPulsing} />

@@ -8,27 +8,27 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # The Jury Agent's job is to "hear" a report of a hallucination
-# and decide if a Synapse should be pruned or flagged.
+# and decide if a context item should be pruned or flagged.
 
 class JuryAgent:
     def __init__(self, mongodb_url: str):
         self.client = AsyncIOMotorClient(mongodb_url)
-        self.db = self.client.neurovault
+        self.db = self.client.packs
         self.llm = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-    async def validate_synapse(self, synapse_id: str, reported_issue: str):
+    async def validate_context_item(self, item_id: str, reported_issue: str):
         """
-        Validates a Synapse based on a user/agent report.
+        Validates a context item based on a user/agent report.
         In a real hackathon demo, this would be triggered by an Atlas Trigger.
         """
-        synapse = await self.db.synapses.find_one({"_id": synapse_id})
-        if not synapse:
-            return {"status": "error", "message": "Synapse not found"}
+        item = await self.db.context_items.find_one({"_id": item_id})
+        if not item:
+            return {"status": "error", "message": "Context item not found"}
 
         # Simulate LLM reasoning
         prompt = f"""
-        As a NeuroVault Jury Agent, evaluate this context for safety and accuracy:
-        CONTEXT: {synapse['content']}
+        As a ContextVault Jury Agent, evaluate this context for safety and accuracy:
+        CONTEXT: {item.get('content_text', '')}
         REPORTED ISSUE: {reported_issue}
         
         Is this context dangerous, outdated, or hallucinated? Respond with JSON:
@@ -49,13 +49,13 @@ class JuryAgent:
             verdict = data["verdict"]
             reasoning = data["reasoning"]
 
-        # Update Atlas
-        await self.db.synapses.update_one(
-            {"_id": synapse_id},
-            {"$set": {"status": verdict, "jury_reasoning": reasoning}}
+        # Update Atlas - add validation metadata
+        await self.db.context_items.update_one(
+            {"_id": item_id},
+            {"$set": {"validation_status": verdict, "jury_reasoning": reasoning, "validated_at": time.time()}}
         )
 
-        return {"synapse_id": synapse_id, "verdict": verdict}
+        return {"item_id": item_id, "verdict": verdict}
 
 # Usage: 
-# await jury.validate_synapse("67a8b...", "Agent Alpha-1 reported this is outdated KYC info.")
+# await jury.validate_context_item("67a8b...", "Agent Alpha-1 reported this is outdated KYC info.")

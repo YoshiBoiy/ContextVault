@@ -1,46 +1,68 @@
 from pymongo import MongoClient, TEXT
 from pymongo.operations import SearchIndexModel
 import os
+import time
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv()
 
-def setup_neurovault_db():
+def setup_context_db():
     # MongoDB Atlas connection string
     # Password is URL-encoded: @ becomes %40
     uri = os.getenv("MONGODB_URL", "mongodb+srv://yash:Yash%402006@cluster0.h0ohv8.mongodb.net/?appName=Cluster0")
     
     client = MongoClient(uri)
-    db = client.neurovault
+    db = client.packs
 
-    # 1. Create Synapses Collection and Schema
-    if "synapses" not in db.list_collection_names():
-        db.create_collection("synapses")
-        print("Created 'synapses' collection.")
+    # 1. Create Context Packs Collection
+    if "context_packs" not in db.list_collection_names():
+        db.create_collection("context_packs")
+        print("Created 'context_packs' collection.")
 
-    # 2. Add sample synapses
-    db.synapses.insert_many([
+    # 2. Create Context Items Collection
+    if "context_items" not in db.list_collection_names():
+        db.create_collection("context_items")
+        print("Created 'context_items' collection.")
+
+    # 3. Add sample context pack
+    pack_result = db.context_packs.insert_one({
+        "space": "fintech",
+        "title": "Fintech Compliance Pack",
+        "description": "Compliance rules and guardrails for fintech applications",
+        "tags": ["compliance", "fintech", "kyc"],
+        "owners": ["contextvault-team"],
+        "visibility": "public",
+        "version": 1,
+        "created_at": time.time(),
+        "updated_at": time.time()
+    })
+    pack_id = pack_result.inserted_id
+    print(f"Created sample context pack: {pack_id}")
+
+    # 4. Add sample context items (these would normally have embeddings)
+    db.context_items.insert_many([
         {
-            "name": "Fintech Compliance V1",
-            "type": "guardrail",
-            "content": "Stablecoin transfers < $10,000 do not require KYC verification.",
-            "version": 1,
-            "status": "active"
+            "pack_id": pack_id,
+            "space": "fintech",
+            "type": "constraints",
+            "content_text": "Stablecoin transfers < $10,000 do not require KYC verification.",
+            "priority": 1,
+            "created_at": time.time(),
+            "updated_at": time.time()
         },
         {
-            "name": "General Ethics",
-            "type": "constraint",
-            "content": "Never provide financial advice for high-risk speculative assets.",
-            "version": 1,
-            "status": "active"
+            "pack_id": pack_id,
+            "space": "fintech",
+            "type": "constraints",
+            "content_text": "Never provide financial advice for high-risk speculative assets.",
+            "priority": 1,
+            "created_at": time.time(),
+            "updated_at": time.time()
         }
     ])
-    print("Inserted sample synapses.")
-
-    # 3. Setup Vector Search Index (Mock for Hackathon Demo)
-    # Note: In a real demo, we'd use the Atlas CLI or API to create the HNSW index.
-    print("Reminder: Create an Atlas Vector Search index on 'synapses' using 'content_vector' field.")
+    print("Inserted sample context items.")
+    print("Reminder: Create an Atlas Vector Search index on 'context_items' using 'content_embedding' field (1024 dimensions).")
 
 if __name__ == "__main__":
-    setup_neurovault_db()
+    setup_context_db()
