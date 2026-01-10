@@ -12,7 +12,7 @@ from ..services.module_registry_service import ModuleRegistryService
 router = APIRouter(prefix="/api", tags=["payments"])
 
 
-from backend.dependencies import get_db, get_x402_receipt_from_headers
+from backend.dependencies import get_db
 
 
 def get_payment_service(db: AsyncIOMotorDatabase = Depends(get_db)) -> X402PaymentService:
