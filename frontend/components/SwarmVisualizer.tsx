@@ -10,7 +10,7 @@ import {
     Stars,
     Line
 } from '@react-three/drei';
-import { Bloom, EffectComposer, Noise, Vulnerability } from '@react-three/postprocessing';
+import { Bloom, EffectComposer, Noise } from '@react-three/postprocessing';
 import { useState, useRef, useMemo, useEffect } from 'react';
 import * as THREE from 'three';
 import { Zap, Terminal, Activity, Database, Shield } from 'lucide-react';

@@ -1,5 +1,10 @@
 /** API client utilities for ContextVault x402 MVP */
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+
+// Use protected routes (via x402 middleware) if enabled, otherwise direct backend
+const USE_PROTECTED_ROUTES = process.env.NEXT_PUBLIC_USE_X402_PROTECTED === 'true';
+const API_BASE_URL = USE_PROTECTED_ROUTES 
+  ? '/api/protected' // Protected via x402 middleware
+  : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api'); // Direct backend
 
 export interface Module {
   _id?: string;
