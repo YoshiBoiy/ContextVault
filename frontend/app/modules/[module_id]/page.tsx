@@ -2,9 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Star, DollarSign, Zap, Shield, ArrowLeft, Unlock } from 'lucide-react';
-import { api, Module, PaymentResponse, GrantStatus } from '@/lib/api';
-import TTLCountdown from '@/components/TTLCountdown';
+import { Star, DollarSign, Zap, Shield, ArrowLeft } from 'lucide-react';
+import { api, Module } from '@/lib/api';
 
 export default function ModuleDetailPage() {
   const params = useParams();
@@ -13,9 +12,6 @@ export default function ModuleDetailPage() {
 
   const [module, setModule] = useState<Module | null>(null);
   const [loading, setLoading] = useState(true);
-  const [grant, setGrant] = useState<PaymentResponse | null>(null);
-  const [grantStatus, setGrantStatus] = useState<GrantStatus | null>(null);
-  const [isPaying, setIsPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -23,14 +19,6 @@ export default function ModuleDetailPage() {
       loadModule();
     }
   }, [moduleId]);
-
-  useEffect(() => {
-    if (grant?.grant_id) {
-      checkGrantStatus();
-      const interval = setInterval(checkGrantStatus, 5000); // Check every 5 seconds
-      return () => clearInterval(interval);
-    }
-  }, [grant?.grant_id]);
 
   const loadModule = async () => {
     try {
@@ -44,31 +32,6 @@ export default function ModuleDetailPage() {
     }
   };
 
-  const handlePay = async () => {
-    if (!module) return;
-
-    try {
-      setIsPaying(true);
-      setError(null);
-      const paymentResponse = await api.createPayment(module.module_id, 'user_123');
-      setGrant(paymentResponse);
-    } catch (err: any) {
-      setError(err.message || 'Payment failed');
-    } finally {
-      setIsPaying(false);
-    }
-  };
-
-  const checkGrantStatus = async () => {
-    if (!grant?.grant_id) return;
-
-    try {
-      const status = await api.getGrantStatus(grant.grant_id);
-      setGrantStatus(status);
-    } catch (err) {
-      console.error('Failed to check grant status:', err);
-    }
-  };
 
   if (loading) {
     return (
@@ -151,39 +114,14 @@ export default function ModuleDetailPage() {
           </div>
 
           <div className="pt-6 border-t border-white/10">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold">Access Grant</h2>
-              {grant?.receipt?.mock && (
-                <span className="px-3 py-1 text-xs font-bold bg-yellow-500/20 text-yellow-400 rounded uppercase">
-                  Mock Receipt
-                </span>
-              )}
+            <div className="text-sm text-white/60">
+              <p className="mb-2">
+                <strong className="text-white">Agent-to-Agent Transactions:</strong> This module uses x402 chained micropayments for agent-to-agent communication. Payments are handled automatically between agents during orchestration.
+              </p>
+              <p className="text-xs text-white/40">
+                Module endpoint: <code className="bg-white/5 px-2 py-1 rounded">{module.endpoint}</code>
+              </p>
             </div>
-
-            {!grant ? (
-              <button
-                onClick={handlePay}
-                disabled={isPaying}
-                className="w-full px-6 py-4 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                <Unlock size={20} />
-                {isPaying ? 'Processing Payment...' : `Unlock Access ($${module.price_per_call.toFixed(2)})`}
-              </button>
-            ) : (
-              <div className="space-y-4">
-                {grantStatus && <TTLCountdown expiresAt={grantStatus.expires_at} />}
-                <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4">
-                  <div className="text-sm font-semibold text-green-400 mb-2">Grant Active</div>
-                  <div className="text-xs text-white/60 font-mono break-all">{grant.grant_id}</div>
-                </div>
-              </div>
-            )}
-
-            {error && (
-              <div className="mt-4 p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm">
-                {error}
-              </div>
-            )}
           </div>
         </div>
       </div>

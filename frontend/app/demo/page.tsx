@@ -32,7 +32,7 @@ export default function DemoPage() {
 
       const result = await api.orchestrate({
         prompt,
-        modules: ['compliance-context-v1', 'claim-validator-v1'],
+        modules: [], // Modules should be provided or fetched from API
       });
 
       setOrchestration(result);

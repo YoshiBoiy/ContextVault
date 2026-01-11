@@ -140,9 +140,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ContextVault x402 MVP API", lifespan=lifespan)
 
 # Add CORS middleware to allow frontend requests
+# Get allowed origins from environment variable or default to localhost for development
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -171,21 +173,29 @@ async def get_context_items(pack_id: str = None, limit: int = 20):
     except Exception as e:
         return {"error": str(e), "type": type(e).__name__}
 
+# Context packs route moved to backend/routes/context_packs.py for consistency
+# Keeping this as a fallback that uses the service
 @app.get("/api/context-packs")
-async def get_context_packs(space: str = None):
-    """Get context packs from the database, optionally filtered by space"""
+async def get_context_packs(space: str = None, limit: int = 100):
+    """Get context packs from MongoDB (fallback route - prefer using router)"""
     try:
+        from backend.services.context_service import ContextService
+        service = ContextService(db)
+        result = await service.list_packs(space=space, limit=limit)
+        return result
+    except Exception as e:
+        print(f"Error fetching context packs: {e}")
+        import traceback
+        traceback.print_exc()
+        # Fallback to direct query
         query = {}
         if space:
             query["space"] = space
-        
         packs = []
-        async for pack in db.context_packs.find(query):
+        async for pack in db.context_packs.find(query).limit(limit):
             pack["_id"] = str(pack["_id"])
             packs.append(pack)
         return {"packs": packs, "count": len(packs)}
-    except Exception as e:
-        return {"error": str(e), "type": type(e).__name__}
 
 @app.websocket("/ws/swarm")
 async def websocket_endpoint(websocket: WebSocket):
@@ -199,13 +209,17 @@ async def websocket_endpoint(websocket: WebSocket):
         manager.disconnect(websocket)
 
 # Include all API routes
-from backend.routes import modules, payments, invoke, orchestrate
+from backend.routes import modules, payments, invoke, orchestrate, context_items, context_packs
 
 app.include_router(modules.router)
 app.include_router(payments.router)
 app.include_router(invoke.router)
 app.include_router(orchestrate.router)
+app.include_router(context_items.router)
+app.include_router(context_packs.router)
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    host = os.getenv("HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host=host, port=port)

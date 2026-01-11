@@ -135,7 +135,29 @@ export default function SwarmVisualizer() {
         // Attempt to connect to local WebSocket
         const connect = () => {
             try {
-                const ws = new WebSocket('ws://localhost:8000/ws/swarm');
+                // WebSocket URL - use environment variable or construct from API URL
+                let wsUrl = process.env.NEXT_PUBLIC_WS_URL;
+                
+                if (!wsUrl && process.env.NEXT_PUBLIC_API_URL) {
+                    // Construct WebSocket URL from API URL
+                    try {
+                        const apiUrl = new URL(process.env.NEXT_PUBLIC_API_URL);
+                        const protocol = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+                        wsUrl = `${protocol}//${apiUrl.host}/ws/swarm`;
+                    } catch (e) {
+                        // Fallback if URL parsing fails
+                        console.warn('Failed to parse API URL, using fallback:', e);
+                        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+                        wsUrl = apiUrl.replace(/^https?:\/\//, 'ws://').replace('/api', '') + '/ws/swarm';
+                    }
+                }
+                
+                if (!wsUrl) {
+                    console.error('WebSocket URL not configured. Set NEXT_PUBLIC_WS_URL or NEXT_PUBLIC_API_URL in .env.local');
+                    return;
+                }
+                
+                const ws = new WebSocket(wsUrl);
                 ws.onmessage = (event) => {
                     const data = JSON.parse(event.data);
                     if (data.type === 'CONTEXT_ITEM_UPDATE') {

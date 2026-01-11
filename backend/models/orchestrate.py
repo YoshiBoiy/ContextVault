@@ -15,7 +15,7 @@ class OrchestrationStage(BaseModel):
 
 class OrchestrateRequest(BaseModel):
     prompt: str = Field(..., description="User prompt")
-    modules: List[str] = Field(default=["compliance-context-v1", "claim-validator-v1"])
+    modules: List[str] = Field(default=[], description="List of module IDs to use in orchestration")
 
 
 class OrchestrateResponse(BaseModel):

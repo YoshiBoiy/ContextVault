@@ -92,7 +92,7 @@ class ModuleRegistryService:
                     "index": "module_vector_index",  # Must match Atlas index name for modules
                     "path": "embedding",
                     "queryVector": query_embedding,
-                    "numCandidates": limit * 10,
+                    "numCandidates": min(limit * 10, 10000),  # Cap at 10k for performance
                     "limit": limit
                 }
             },

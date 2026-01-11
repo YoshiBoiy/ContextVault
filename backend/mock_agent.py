@@ -1,9 +1,13 @@
 import asyncio
 import websockets
 import json
+import os
 
 async def mock_agent(agent_id: str):
-    uri = "ws://localhost:8000/ws/swarm"
+    # WebSocket URL - use environment variable or default
+    ws_host = os.getenv("WS_HOST", "localhost")
+    ws_port = os.getenv("WS_PORT", "8000")
+    uri = f"ws://{ws_host}:{ws_port}/ws/swarm"
     async with websockets.connect(uri) as websocket:
         print(f"Agent {agent_id} connected to ContextVault")
         try:

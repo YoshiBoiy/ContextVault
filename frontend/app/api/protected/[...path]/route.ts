@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+// Backend URL - must be set in environment variables, no hardcoded fallback
+const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL;
+
+if (!BACKEND_URL) {
+  console.error('NEXT_PUBLIC_API_URL is not set. Please configure it in .env.local');
+}
 
 /**
  * Catch-all protected API route that proxies to FastAPI backend
@@ -13,6 +18,13 @@ async function handleRequest(
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   try {
+    if (!BACKEND_URL) {
+      return NextResponse.json(
+        { error: 'Backend URL not configured. Please set NEXT_PUBLIC_API_URL in .env.local' },
+        { status: 500 }
+      );
+    }
+    
     // Await params (Next.js 16+ makes params async)
     const resolvedParams = await params;
     // Reconstruct the path from the catch-all parameter

@@ -7,7 +7,10 @@ import os
 
 app = FastAPI(title="Compliance Context Service")
 
-BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+# Backend URL - must be set in environment variables
+BACKEND_URL = os.getenv("BACKEND_URL")
+if not BACKEND_URL:
+    print("WARNING: BACKEND_URL is not set. Please configure it in .env")
 
 
 class ApplyRequest(BaseModel):
