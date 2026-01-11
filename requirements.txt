@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+motor
+pymongo
+python-dotenv
+openai
+websockets
+voyageai
+langchain
+langchain-community
+pypdf
+httpx
+PyJWT
+PyJWT[crypto]
+
